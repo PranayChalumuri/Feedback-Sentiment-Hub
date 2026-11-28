@@ -1,4 +1,5 @@
 type Sentiment {
+  feedbackId: ID!
   appName: String!
   sentiment: String!
   createdAt: AWSDateTime!
