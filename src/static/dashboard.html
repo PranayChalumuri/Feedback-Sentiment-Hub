@@ -131,7 +131,7 @@
         }
 
         async function fetchSentiments() {
-            if (isRefreshing || !appName) return;
+            if (isRefreshing || isLoadingMore || !appName) return;
             isRefreshing = true;
             try {
                 // Refresh only the newest page; previously loaded older pages remain cached in this view.
