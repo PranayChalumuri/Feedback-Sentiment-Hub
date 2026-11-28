@@ -120,7 +120,7 @@ Resources:
     Properties:
       Name: FeedbackSentimentGraphQL
       AuthenticationType: AWS_IAM
-      XrayEnabled: true
+      XrayEnabled: false
 
   AppSyncSchema:
     Type: AWS::AppSync::GraphQLSchema
@@ -128,6 +128,7 @@ Resources:
       ApiId: !GetAtt AppSyncApi.ApiId
       Definition: |
         type Sentiment {
+          feedbackId: ID!
           appName: String!
           sentiment: String!
           createdAt: AWSDateTime!
