@@ -14,7 +14,7 @@
     <div class="max-w-7xl mx-auto mb-6">
         <div class="bg-white rounded-2xl shadow-lg p-6 flex items-center justify-between">
             <div class="flex items-center space-x-4">
-                <button onclick="window.location.href='/app-selection'" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-700 font-medium transition flex items-center">
+                <button onclick="window.location.href=APP_BASE_PATH + '/app-selection'" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-700 font-medium transition flex items-center">
                     ← Back to Apps
                 </button>
                 <h1 class="text-2xl font-bold text-gray-800">
@@ -22,7 +22,7 @@
                 </h1>
             </div>
             <div class="text-sm text-gray-500">
-                <span id="last-updated">Updating every 30 seconds...</span>
+                <span id="last-updated">Refreshing latest records every 30 seconds...</span>
             </div>
         </div>
     </div>
@@ -52,6 +52,13 @@
         </div>
     </div>
 
+    <div class="max-w-7xl mx-auto mb-6 text-center">
+        <p id="records-status" class="text-sm text-gray-500 mb-3">Showing the latest records loaded.</p>
+        <button id="load-older" type="button" onclick="loadOlderRecords()" class="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shadow transition disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+            Load older records
+        </button>
+    </div>
+
     <div class="max-w-7xl mx-auto">
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
             <div class="chart-container">
@@ -76,10 +83,13 @@
     </div>
 
     <script>
+        const APP_BASE_PATH = window.location.pathname.startsWith('/dev/') || window.location.pathname === '/dev' ? '/dev' : '';
         const urlParams = new URLSearchParams(window.location.search);
         const appName = urlParams.get('app');
         let isRefreshing = false;
-        const MAX_DASHBOARD_PAGES = 100;
+        let isLoadingMore = false;
+        let nextPageToken = null;
+        const loadedRows = new Map();
 
         if (appName) {
             document.getElementById('app-name-display').textContent = appName;
@@ -93,61 +103,76 @@
             }
         });
 
+        function updateDashboard() {
+            const rows = Array.from(loadedRows.values());
+            const counts = {
+                POSITIVE: rows.filter(item => item.sentiment === "POSITIVE").length,
+                NEGATIVE: rows.filter(item => item.sentiment === "NEGATIVE").length,
+                MIXED: rows.filter(item => item.sentiment === "MIXED").length,
+                NEUTRAL: rows.filter(item => item.sentiment === "NEUTRAL").length
+            };
+
+            document.getElementById("total-feedback").textContent = rows.length;
+            document.getElementById("positive-count").textContent = counts.POSITIVE;
+            document.getElementById("negative-count").textContent = counts.NEGATIVE;
+            document.getElementById("mixed-count").textContent = counts.MIXED;
+            document.getElementById("neutral-count").textContent = counts.NEUTRAL;
+            document.getElementById("records-status").textContent = `Showing ${rows.length} loaded records. Newest records refresh automatically; load older records when needed.`;
+            drawCharts(counts);
+        }
+
+        async function requestSentiments(token = null) {
+            let endpoint = `${APP_BASE_PATH}/api/sentiments?app=${encodeURIComponent(appName)}`;
+            if (token) endpoint += `&nextToken=${encodeURIComponent(token)}`;
+            const response = await fetch(endpoint);
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.message || "Unable to load dashboard data");
+            return result;
+        }
+
         async function fetchSentiments() {
-            if (isRefreshing) return;
+            if (isRefreshing || !appName) return;
             isRefreshing = true;
             try {
-                let nextToken = null;
-                let pageCount = 0;
-                const seenTokens = new Set();
-                const allRows = [];
-
-                do {
-                    pageCount += 1;
-                    if (pageCount > MAX_DASHBOARD_PAGES) {
-                        throw new Error("Dashboard result is too large. A date filter is needed.");
-                    }
-
-                    let endpoint = `/api/sentiments?app=${encodeURIComponent(appName)}`;
-                    if (nextToken) {
-                        endpoint += `&nextToken=${encodeURIComponent(nextToken)}`;
-                    }
-
-                    const response = await fetch(endpoint);
-                    const result = await response.json();
-                    if (!response.ok) {
-                        throw new Error(result.message || "Unable to load dashboard data");
-                    }
-
-                    allRows.push(...(result.sentiments || []));
-                    nextToken = result.nextToken || null;
-                    if (nextToken) {
-                        if (seenTokens.has(nextToken)) {
-                            throw new Error("Dashboard pagination returned a repeated cursor.");
-                        }
-                        seenTokens.add(nextToken);
-                    }
-                } while (nextToken);
-
-                const counts = {
-                    POSITIVE: allRows.filter(item => item.sentiment === "POSITIVE").length,
-                    NEGATIVE: allRows.filter(item => item.sentiment === "NEGATIVE").length,
-                    MIXED: allRows.filter(item => item.sentiment === "MIXED").length,
-                    NEUTRAL: allRows.filter(item => item.sentiment === "NEUTRAL").length
-                };
-
-                document.getElementById("total-feedback").textContent = allRows.length;
-                document.getElementById("positive-count").textContent = counts.POSITIVE;
-                document.getElementById("negative-count").textContent = counts.NEGATIVE;
-                document.getElementById("mixed-count").textContent = counts.MIXED;
-                document.getElementById("neutral-count").textContent = counts.NEUTRAL;
-                drawCharts(counts);
+                // Refresh only the newest page; previously loaded older pages remain cached in this view.
+                const result = await requestSentiments();
+                (result.sentiments || []).forEach(item => {
+                    if (item.feedbackId) loadedRows.set(item.feedbackId, item);
+                });
+                nextPageToken = result.nextToken || null;
+                const loadButton = document.getElementById("load-older");
+                loadButton.disabled = !nextPageToken || isLoadingMore;
+                loadButton.textContent = nextPageToken ? "Load older records" : "No older records";
+                updateDashboard();
                 document.getElementById("last-updated").textContent = `Last updated: ${new Date().toLocaleTimeString()}`;
             } catch (error) {
                 console.error("Dashboard refresh failed:", error);
                 document.getElementById("last-updated").textContent = "Unable to refresh dashboard";
             } finally {
                 isRefreshing = false;
+            }
+        }
+
+        async function loadOlderRecords() {
+            if (!nextPageToken || isLoadingMore || isRefreshing) return;
+            isLoadingMore = true;
+            const button = document.getElementById("load-older");
+            button.disabled = true;
+            button.textContent = "Loading...";
+            try {
+                const result = await requestSentiments(nextPageToken);
+                (result.sentiments || []).forEach(item => {
+                    if (item.feedbackId) loadedRows.set(item.feedbackId, item);
+                });
+                nextPageToken = result.nextToken || null;
+                updateDashboard();
+                button.textContent = nextPageToken ? "Load older records" : "No older records";
+            } catch (error) {
+                console.error("Unable to load older records:", error);
+                button.textContent = "Retry loading older records";
+            } finally {
+                isLoadingMore = false;
+                button.disabled = !nextPageToken;
             }
         }
 
