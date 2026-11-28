@@ -25,12 +25,12 @@ The form collects a name, email address, and free-text feedback. The owner has c
 
 ### 2. Public submission endpoint and abuse controls – high priority
 
-The POST route has no authentication, CAPTCHA, or per-client rate limit. API Gateway's configured 5 requests/second and burst 10 throttles are stage-level best-effort limits; they do not prevent distributed abuse or guarantee a cost ceiling. Repeated submissions can invoke Comprehend and write to DynamoDB.
+The POST route has no authentication, CAPTCHA, or per-client rate limit. API Gateway's configured 5 requests/second and burst 10 throttles are stage-level best-effort limits; they do not prevent distributed abuse or guarantee a cost ceiling. The Lambda also rejects bodies over 16 KB, but only after invocation. Repeated valid submissions can invoke Comprehend and write to DynamoDB.
 
 **Recommended decision:**
 - Decide whether anonymous public submissions are required for the portfolio demo.
 - Before public exposure, add an abuse-control layer appropriate to the audience (for example, AWS WAF rate-based rules and/or a CAPTCHA or verified submission flow).
-- Add request-size limits and consider duplicate/spam controls. Keep the current field validation as a second layer.
+- The Lambda currently rejects request bodies larger than 16 KB and validates field lengths and app names. This check runs after API Gateway has accepted the request and invoked Lambda; it is not an edge-level request-size filter. Consider duplicate/spam controls if public traffic warrants them.
 - Set AWS Budgets and billing alerts before any approved deployment; alerts are notifications, not hard spending caps.
 
 ### 3. Public dashboard access – owner-approved showcase behavior
