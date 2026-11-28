@@ -41,12 +41,16 @@
                 </div>
 
                 <!-- Single Action Button -->
-                <a href="/" 
+                <a id="home-link" href="/" 
                    class="inline-block w-full bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white font-semibold py-4 px-6 rounded-lg transition-all duration-300 transform hover:scale-105 shadow-md hover:shadow-lg">
                     ← Return to Home
                 </a>
             </div>
         </div>
     </div>
+<script>
+        const APP_BASE_PATH = window.location.pathname.startsWith('/dev/') || window.location.pathname === '/dev' ? '/dev' : '';
+        document.getElementById('home-link').href = `${APP_BASE_PATH}/`;
+    </script>
 </body>
 </html>
