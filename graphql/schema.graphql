@@ -1,0 +1,19 @@
+type Sentiment {
+  feedbackId: ID!
+  appName: String!
+  sentiment: String!
+  createdAt: AWSDateTime!
+}
+
+type SentimentConnection {
+  items: [Sentiment!]!
+  nextToken: String
+}
+
+type Query {
+  getSentiments(appName: String!, nextToken: String): SentimentConnection!
+}
+
+schema {
+  query: Query
+}

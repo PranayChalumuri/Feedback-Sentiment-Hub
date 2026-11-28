@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>App Sentiment Dashboard</title>
+    <script type="text/javascript" src="https://www.gstatic.com/charts/loader.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
+        .chart-container { background: white; border-radius: 1rem; padding: 1.5rem; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.1); }
+    </style>
+</head>
+<body class="p-6">
+    <div class="max-w-7xl mx-auto mb-6">
+        <div class="bg-white rounded-2xl shadow-lg p-6 flex items-center justify-between">
+            <div class="flex items-center space-x-4">
+                <button onclick="window.location.href=APP_BASE_PATH + '/app-selection'" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-700 font-medium transition flex items-center">
+                    ← Back to Apps
+                </button>
+                <h1 class="text-2xl font-bold text-gray-800">
+                    Dashboard: <span id="app-name-display" class="text-blue-600"></span>
+                </h1>
+            </div>
+            <div class="text-sm text-gray-500">
+                <span id="last-updated">Refreshing latest records every 30 seconds...</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="max-w-7xl mx-auto mb-6">
+        <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
+            <div class="bg-white rounded-xl shadow p-6">
+                <p class="text-sm text-gray-500 mb-1">Total Feedback</p>
+                <p class="text-3xl font-bold text-gray-800" id="total-feedback">0</p>
+            </div>
+            <div class="bg-white rounded-xl shadow p-6">
+                <p class="text-sm text-gray-500 mb-1">Positive</p>
+                <p class="text-3xl font-bold text-green-600" id="positive-count">0</p>
+            </div>
+            <div class="bg-white rounded-xl shadow p-6">
+                <p class="text-sm text-gray-500 mb-1">Negative</p>
+                <p class="text-3xl font-bold text-red-600" id="negative-count">0</p>
+            </div>
+            <div class="bg-white rounded-xl shadow p-6">
+                <p class="text-sm text-gray-500 mb-1">Mixed</p>
+                <p class="text-3xl font-bold text-yellow-600" id="mixed-count">0</p>
+            </div>
+            <div class="bg-white rounded-xl shadow p-6">
+                <p class="text-sm text-gray-500 mb-1">Neutral</p>
+                <p class="text-3xl font-bold text-gray-600" id="neutral-count">0</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="max-w-7xl mx-auto mb-6 text-center">
+        <p id="records-status" class="text-sm text-gray-500 mb-3">Showing the latest records loaded.</p>
+        <button id="load-older" type="button" onclick="loadOlderRecords()" class="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shadow transition disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+            Load older records
+        </button>
+    </div>
+
+    <div class="max-w-7xl mx-auto">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+            <div class="chart-container">
+                <h2 class="text-lg font-semibold text-gray-700 mb-4">Sentiment Distribution</h2>
+                <div id="chart_stacked" style="width: 100%; height: 300px;"></div>
+            </div>
+            <div class="chart-container">
+                <h2 class="text-lg font-semibold text-gray-700 mb-4">Sentiment Ratio</h2>
+                <div id="chart_pie" style="width: 100%; height: 300px;"></div>
+            </div>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="chart-container">
+                <h2 class="text-lg font-semibold text-gray-700 mb-4">Sentiment Comparison</h2>
+                <div id="chart_grouped" style="width: 100%; height: 300px;"></div>
+            </div>
+            <div class="chart-container">
+                <h2 class="text-lg font-semibold text-gray-700 mb-4">Sentiment Percentage</h2>
+                <div id="chart_donut" style="width: 100%; height: 300px;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const APP_BASE_PATH = window.location.pathname.startsWith('/dev/') || window.location.pathname === '/dev' ? '/dev' : '';
+        const urlParams = new URLSearchParams(window.location.search);
+        const appName = urlParams.get('app');
+        let isRefreshing = false;
+        let isLoadingMore = false;
+        let nextPageToken = null;
+        const loadedRows = new Map();
+
+        if (appName) {
+            document.getElementById('app-name-display').textContent = appName;
+        }
+
+        google.charts.load('current', {'packages':['corechart']});
+        google.charts.setOnLoadCallback(function() {
+            if (appName) {
+                fetchSentiments();
+                setInterval(fetchSentiments, 30000);
+            }
+        });
+
+        function updateDashboard() {
+            const rows = Array.from(loadedRows.values());
+            const counts = {
+                POSITIVE: rows.filter(item => item.sentiment === "POSITIVE").length,
+                NEGATIVE: rows.filter(item => item.sentiment === "NEGATIVE").length,
+                MIXED: rows.filter(item => item.sentiment === "MIXED").length,
+                NEUTRAL: rows.filter(item => item.sentiment === "NEUTRAL").length
+            };
+
+            document.getElementById("total-feedback").textContent = rows.length;
+            document.getElementById("positive-count").textContent = counts.POSITIVE;
+            document.getElementById("negative-count").textContent = counts.NEGATIVE;
+            document.getElementById("mixed-count").textContent = counts.MIXED;
+            document.getElementById("neutral-count").textContent = counts.NEUTRAL;
+            document.getElementById("records-status").textContent = `Showing ${rows.length} loaded records. Newest records refresh automatically; load older records when needed.`;
+            drawCharts(counts);
+        }
+
+        async function requestSentiments(token = null) {
+            let endpoint = `${APP_BASE_PATH}/api/sentiments?app=${encodeURIComponent(appName)}`;
+            if (token) endpoint += `&nextToken=${encodeURIComponent(token)}`;
+            const response = await fetch(endpoint);
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.message || "Unable to load dashboard data");
+            return result;
+        }
+
+        async function fetchSentiments() {
+            if (isRefreshing || isLoadingMore || !appName) return;
+            isRefreshing = true;
+            try {
+                // Refresh only the newest page; previously loaded older pages remain cached in this view.
+                const result = await requestSentiments();
+                (result.sentiments || []).forEach(item => {
+                    if (item.feedbackId) loadedRows.set(item.feedbackId, item);
+                });
+                nextPageToken = result.nextToken || null;
+                const loadButton = document.getElementById("load-older");
+                loadButton.disabled = !nextPageToken || isLoadingMore;
+                loadButton.textContent = nextPageToken ? "Load older records" : "No older records";
+                updateDashboard();
+                document.getElementById("last-updated").textContent = `Last updated: ${new Date().toLocaleTimeString()}`;
+            } catch (error) {
+                console.error("Dashboard refresh failed:", error);
+                document.getElementById("last-updated").textContent = "Unable to refresh dashboard";
+            } finally {
+                isRefreshing = false;
+            }
+        }
+
+        async function loadOlderRecords() {
+            if (!nextPageToken || isLoadingMore || isRefreshing) return;
+            isLoadingMore = true;
+            const button = document.getElementById("load-older");
+            button.disabled = true;
+            button.textContent = "Loading...";
+            try {
+                const result = await requestSentiments(nextPageToken);
+                (result.sentiments || []).forEach(item => {
+                    if (item.feedbackId) loadedRows.set(item.feedbackId, item);
+                });
+                nextPageToken = result.nextToken || null;
+                updateDashboard();
+                button.textContent = nextPageToken ? "Load older records" : "No older records";
+            } catch (error) {
+                console.error("Unable to load older records:", error);
+                button.textContent = "Retry loading older records";
+            } finally {
+                isLoadingMore = false;
+                button.disabled = !nextPageToken;
+            }
+        }
+
+        function drawCharts(counts) {
+            try {
+                var stackedData = google.visualization.arrayToDataTable([
+                    ['Sentiment Type', 'Count'],
+                    ['POSITIVE', counts.POSITIVE],
+                    ['NEGATIVE', counts.NEGATIVE],
+                    ['MIXED', counts.MIXED],
+                    ['NEUTRAL', counts.NEUTRAL]
+                ]);
+
+                var stackedOptions = {
+                    title: `${appName} - Sentiment Breakdown`,
+                    isStacked: true,
+                    hAxis: { title: 'Sentiment' },
+                    vAxis: { title: 'Count' },
+                    colors: ['#4CAF50', '#F44336', '#FF9800', '#9E9E9E'],
+                    legend: { position: 'none' }
+                };
+
+                var stackedChart = new google.visualization.ColumnChart(document.getElementById('chart_stacked'));
+                stackedChart.draw(stackedData, stackedOptions);
+
+                var pieData = google.visualization.arrayToDataTable([
+                    ['Sentiment', 'Count'],
+                    ['POSITIVE', counts.POSITIVE],
+                    ['NEGATIVE', counts.NEGATIVE],
+                    ['MIXED', counts.MIXED],
+                    ['NEUTRAL', counts.NEUTRAL]
+                ]);
+
+                var pieOptions = {
+                    title: `${appName} - Sentiment Ratio`,
+                    colors: ['#4CAF50', '#F44336', '#FF9800', '#9E9E9E'],
+                    pieHole: 0,
+                    legend: { position: 'bottom' }
+                };
+
+                var pieChart = new google.visualization.PieChart(document.getElementById('chart_pie'));
+                pieChart.draw(pieData, pieOptions);
+
+                var groupedData = google.visualization.arrayToDataTable([
+                    ['Metric', 'Count'],
+                    ['POSITIVE', counts.POSITIVE],
+                    ['NEGATIVE', counts.NEGATIVE],
+                    ['MIXED', counts.MIXED],
+                    ['NEUTRAL', counts.NEUTRAL]
+                ]);
+
+                var groupedOptions = {
+                    title: `${appName} - Sentiment Comparison`,
+                    bars: 'horizontal',
+                    colors: ['#2196F3'],
+                    legend: { position: 'none' }
+                };
+
+                var groupedChart = new google.visualization.BarChart(document.getElementById('chart_grouped'));
+                groupedChart.draw(groupedData, groupedOptions);
+
+                var donutData = google.visualization.arrayToDataTable([
+                    ['Sentiment', 'Count'],
+                    ['POSITIVE', counts.POSITIVE],
+                    ['NEGATIVE', counts.NEGATIVE],
+                    ['MIXED', counts.MIXED],
+                    ['NEUTRAL', counts.NEUTRAL]
+                ]);
+
+                var donutOptions = {
+                    title: `${appName} - Sentiment Distribution`,
+                    colors: ['#4CAF50', '#F44336', '#FF9800', '#9E9E9E'],
+                    pieHole: 0.4,
+                    legend: { position: 'bottom' }
+                };
+
+                var donutChart = new google.visualization.PieChart(document.getElementById('chart_donut'));
+                donutChart.draw(donutData, donutOptions);
+            } catch (error) {
+                console.error('Error drawing charts:', error);
+            }
+        }
+    </script>
+</body>
+</html>
