@@ -5,7 +5,7 @@ Description: Feedback Sentiment Hub - rebuild v2 foundation
 Parameters:
   FeedbackTableName:
     Type: String
-    Default: pranaytable
+    Default: feedback-sentiment-hub-data
     Description: DynamoDB table for submitted feedback
 
 Resources:
@@ -39,7 +39,7 @@ Resources:
   FeedbackApi:
     Type: AWS::Serverless::Api
     Properties:
-      Name: feedback-sentiment-api
+      Name: feedback-sentiment-hub-api
       StageName: dev
       EndpointConfiguration:
         Type: REGIONAL
@@ -52,7 +52,7 @@ Resources:
   FeedbackFunction:
     Type: AWS::Serverless::Function
     Properties:
-      FunctionName: feedback-sentiment-handler
+      FunctionName: feedback-sentiment-hub-handler
       Runtime: python3.12
       Architectures:
         - arm64
@@ -118,7 +118,7 @@ Resources:
   AppSyncApi:
     Type: AWS::AppSync::GraphQLApi
     Properties:
-      Name: FeedbackSentimentGraphQL
+      Name: FeedbackSentimentHubGraphQL
       AuthenticationType: AWS_IAM
       XrayEnabled: false
 
