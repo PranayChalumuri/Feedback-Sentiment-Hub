@@ -129,7 +129,7 @@ def _get_sentiments(app_name, next_token=None):
     query = (
         "query GetSentiments($appName: String!, $nextToken: String) { "
         "getSentiments(appName: $appName, nextToken: $nextToken) { "
-        "items { appName sentiment createdAt } nextToken } }"
+        "items { feedbackId appName sentiment createdAt } nextToken } }"
     )
     variables = {"appName": app_name}
     if next_token:
