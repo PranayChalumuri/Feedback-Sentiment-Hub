@@ -88,6 +88,7 @@
     </div>
 
     <script>
+        const APP_BASE_PATH = window.location.pathname.startsWith('/dev/') || window.location.pathname === '/dev' ? '/dev' : '';
         let selectedApp = '';
 
         function selectApp(appName) {
@@ -114,7 +115,7 @@
     }
 
     // Use the new /dashboard endpoint
-    window.location.href = `/dashboard?app=${encodeURIComponent(appName)}`;
+    window.location.href = `${APP_BASE_PATH}/dashboard?app=${encodeURIComponent(appName)}`;
     
 }
     </script>
